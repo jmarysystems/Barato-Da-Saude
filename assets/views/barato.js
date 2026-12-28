@@ -1,7 +1,7 @@
 // Detalhe do Barato da Saúde: produtos com estoque por loja, filtros, importação e impressão.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228b';
-import * as ui from '../ui.js?v=20261228b';
-import { statusDoBarato } from './baratos.js?v=20261228b';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228c';
+import * as ui from '../ui.js?v=20261228c';
+import { statusDoBarato, gerarEspacoSaudavel } from './baratos.js?v=20261228c';
 
 const separar = (loja) => {
   const nome = loja.nome || '';
@@ -193,8 +193,7 @@ export async function render(raiz, ctx, baratoId) {
           <button type="button" class="botao-pequeno" id="imprimir">Imprimir relatório</button>
           <button type="button" class="botao-pequeno" id="conferencia">Conferência</button>
           <button type="button" class="botao-pequeno" id="exportar">Exportar Excel</button>
-          <button type="button" class="botao-pequeno" id="rupturas">
-            Análise de Ruptura e Transferência(Ativos)</button>
+          <button type="button" class="botao-pequeno" id="espaco-saudavel">Sugestão do Encarte Espaço Saudável</button>
         </div>
       </div>
       <div id="tabela"></div>
@@ -761,7 +760,7 @@ export async function render(raiz, ctx, baratoId) {
 
   botaoImprimir.addEventListener('click', imprimir);
   botaoExportar.addEventListener('click', exportar);
-  raiz.querySelector('#rupturas')?.addEventListener('click', gerarRupturas);
+  raiz.querySelector('#espaco-saudavel')?.addEventListener('click', gerarEspacoSaudavel);
   raiz.querySelector('#conferencia')?.addEventListener('click', gerarConferencia);
 
 

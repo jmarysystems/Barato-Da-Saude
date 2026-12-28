@@ -1,6 +1,6 @@
 // Barato da Saúde: lista, cadastro e detalhe da campanha.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228b';
-import * as ui from '../ui.js?v=20261228b';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228c';
+import * as ui from '../ui.js?v=20261228c';
 
 const hoje = () => new Date().toISOString().slice(0, 10);
 
@@ -379,8 +379,10 @@ async function esperarPublicacao(url) {
 
 
 // ------------------------------------------------ encarte Espaço Saudável
-async function gerarEspacoSaudavel() {
-  const botao = document.getElementById('espaco-saudavel');
+// Exportada para o detalhe (barato.js) usar o mesmo botão/relatório da lista.
+export async function gerarEspacoSaudavel(evento) {
+  const botao = evento?.currentTarget
+    || document.getElementById('espaco-saudavel');
   const rotulo = botao.textContent;
   botao.disabled = true;
   botao.textContent = 'Gerando…';
