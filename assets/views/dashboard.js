@@ -1,7 +1,7 @@
 // Dashboard de baratos: resumo geral, por mês e por Barato da Saúde.
-import { listar } from '../api.js?v=20261228c';
-import * as ui from '../ui.js?v=20261228c';
-import { statusDoBarato } from './baratos.js?v=20261228c';
+import { listar } from '../api.js?v=20261228d';
+import * as ui from '../ui.js?v=20261228d';
+import { statusDoBarato } from './baratos.js?v=20261228d';
 
 const mesDe = (data) => {
   if (!data) return 'Sem data';

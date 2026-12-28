@@ -1,6 +1,6 @@
 // Barato da Saúde: lista, cadastro e detalhe da campanha.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228c';
-import * as ui from '../ui.js?v=20261228c';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228d';
+import * as ui from '../ui.js?v=20261228d';
 
 const hoje = () => new Date().toISOString().slice(0, 10);
 
@@ -526,10 +526,17 @@ export async function gerarEspacoSaudavel(evento) {
       + JSON.stringify(dados)
       + template.slice(template.indexOf('];', inicioArray) + 1);
 
+    // todos os sabores da categoria com estoque, para a Tabela de dados agrupada
+    const catalogo = Array.from(mapa.values())
+      .filter((p) => p.est.some((e) => e > 0))
+      .map((p) => ({ cod: p.sku, ean: p.ean, desc: p.desc }));
+    const htmlCompleto = html.replace('const CAT=[];',
+      () => `const CAT=${JSON.stringify(catalogo)};`);
+
     botao.textContent = 'Publicando…';
 
     try {
-      const link = await publicarTemporario(html, 'espaco-saudavel');
+      const link = await publicarTemporario(htmlCompleto, 'espaco-saudavel');
       botao.textContent = 'Aguardando o GitHub…';
       await esperarPublicacao(link);
       ui.toast('Relatório publicado: ' + link);
@@ -540,7 +547,7 @@ export async function gerarEspacoSaudavel(evento) {
         + '). Abrindo localmente.', 'erro');
       const janela = window.open('', '_blank');
       if (!janela) { ui.toast('Libere pop-ups.', 'erro'); return; }
-      janela.document.write(html);
+      janela.document.write(htmlCompleto);
       janela.document.close();
     }
   } catch (erro) {
