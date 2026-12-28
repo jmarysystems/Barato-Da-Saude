@@ -1,6 +1,6 @@
 // Barato da Saúde: lista, cadastro e detalhe da campanha.
-import { listar, criar, atualizar, excluir } from '../api.js?v=20261228a';
-import * as ui from '../ui.js?v=20261228a';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228b';
+import * as ui from '../ui.js?v=20261228b';
 
 const hoje = () => new Date().toISOString().slice(0, 10);
 
@@ -83,7 +83,10 @@ export async function render(raiz, ctx) {
     <div class="cartao">
       <div class="cartao-topo">
         <h2>${baratos.length} Barato da Saúde</h2>
-        ${podeCriar ? '<button type="button" class="botao-primario" id="novo">Novo Barato da Saúde</button>' : ''}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+          ${podeCriar ? '<button type="button" class="botao-primario" id="novo">Novo Barato da Saúde</button>' : ''}
+          <button type="button" class="botao-pequeno" id="espaco-saudavel">Sugestão do Encarte Espaço Saudável</button>
+        </div>
       </div>
       ${baratos.length ? `<div class="tabela-rolagem"><table>
         <thead><tr><th>Código</th><th>Nome do Barato da Saúde</th><th>Data inicial</th>
@@ -93,6 +96,8 @@ export async function render(raiz, ctx) {
         <tbody>${linhas}</tbody>
       </table></div>` : ui.vazio('Nenhum Barato da Saúde criado ainda.')}
     </div>`;
+
+  raiz.querySelector('#espaco-saudavel')?.addEventListener('click', gerarEspacoSaudavel);
 
   function abrirFormulario(registro) {
     const editando = !!registro.id;
@@ -278,3 +283,269 @@ export async function render(raiz, ctx) {
     });
   }
 }
+
+// Botão igual ao PPE: mesmo relatório Espaço Saudável.
+async function paginar(montar) {
+  const LOTE = 1000;
+  const saida = [];
+  let inicio = 0;
+
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop
+    const { data, error } = await montar().range(inicio, inicio + LOTE - 1);
+    if (error) throw new Error(error.message);
+    if (!data || !data.length) break;
+    saida.push(...data);
+    if (data.length < LOTE) break;
+    inicio += LOTE;
+    if (inicio > 60000) break;
+  }
+
+  return saida;
+}
+
+// -------------------------------------- publicação no repositório temporário
+const REPO_TEMP = 'jmarysystems/temporario';
+const URL_TEMP = 'https://www.jmarysystems.com.br/temporario';
+
+function base64UTF8(texto) {
+  const bytes = new TextEncoder().encode(texto);
+  let binario = '';
+  const bloco = 8192;
+  for (let i = 0; i < bytes.length; i += bloco) {
+    binario += String.fromCharCode.apply(null, bytes.subarray(i, i + bloco));
+  }
+  return btoa(binario);
+}
+
+function carimboData() {
+  const agora = new Date();
+  const dois = (n) => String(n).padStart(2, '0');
+  return `${agora.getFullYear()}${dois(agora.getMonth() + 1)}${dois(agora.getDate())}`
+    + `-${dois(agora.getHours())}${dois(agora.getMinutes())}${dois(agora.getSeconds())}`;
+}
+
+async function obterTokenPublicacao() {
+  const { data, error } = await sb.from('config_publicacao')
+    .select('github_token').eq('id', 1).maybeSingle();
+
+  if (!error && data && data.github_token) return data.github_token;
+  throw new Error('Token de publicação não configurado.');
+}
+
+async function publicarTemporario(html, prefixo) {
+  const token = await obterTokenPublicacao();
+  const nome = `${prefixo}-${carimboData()}.html`;
+
+  const resposta = await fetch(
+    `https://api.github.com/repos/${REPO_TEMP}/contents/${nome}`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        message: `Relatório ${nome}`,
+        content: base64UTF8(html),
+      }),
+    });
+
+  if (!resposta.ok) {
+    const erro = await resposta.json().catch(() => ({}));
+    throw new Error(erro.message || `GitHub ${resposta.status}`);
+  }
+
+  return `${URL_TEMP}/${nome}`;
+}
+
+async function esperarPublicacao(url) {
+  const limite = Date.now() + 180000;
+
+  while (Date.now() < limite) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const resposta = await fetch(`${url}?v=${Date.now()}`, { cache: 'no-store' });
+      if (resposta.ok) return true;
+    } catch (erro) {
+      // ainda compilando
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise((ok) => { setTimeout(ok, 5000); });
+  }
+
+  return false;
+}
+
+
+// ------------------------------------------------ encarte Espaço Saudável
+async function gerarEspacoSaudavel() {
+  const botao = document.getElementById('espaco-saudavel');
+  const rotulo = botao.textContent;
+  botao.disabled = true;
+  botao.textContent = 'Gerando…';
+
+  try {
+    const anoRef = new Date().getFullYear();
+    const { data: lojas } = await sb.from('arm_lojas').select('id, nome').order('nome');
+    const CATEGORIA = 'ESPACO SAUDAVEL';
+
+    // 1) produtos da categoria nas 4 lojas
+    // A coluna categoria da view vem nula; resolve pela categoria do cadastro.
+    const { data: cats } = await sb.from('arm_categorias')
+      .select('id').ilike('descricao', CATEGORIA);
+    const categoriaId = cats && cats[0] ? cats[0].id : null;
+    const produtosCat = categoriaId
+      ? await paginar(() => sb.from('produtos')
+        .select('sku').eq('categoria_id', categoriaId)
+        .order('sku', { ascending: true }))
+      : [];
+    const skusCat = produtosCat.map((p) => p.sku);
+    const linhas = [];
+    for (let i = 0; i < skusCat.length; i += 100) {
+      const lote = skusCat.slice(i, i + 100);
+      // eslint-disable-next-line no-await-in-loop
+      linhas.push(...await paginar(() => sb.from('produto_estoque_vendas_mensais')
+        .select('sku, ean, descricao, unidade, loja_id, estoque, total_ano')
+        .eq('ano', anoRef)
+        .in('sku', lote)
+        .order('sku', { ascending: true })));
+    }
+
+    const mapa = new Map();
+    for (const l of linhas) {
+      if (!mapa.has(l.sku)) {
+        mapa.set(l.sku, {
+          sku: l.sku, ean: l.ean || '', desc: l.descricao || '', un: l.unidade || '',
+          est: [0, 0, 0, 0], vt: 0, lojas: new Set(),
+        });
+      }
+      const item = mapa.get(l.sku);
+      const indice = lojas.findIndex((x) => x.id === l.loja_id);
+      if (indice >= 0) {
+        item.est[indice] += Number(l.estoque) || 0;
+        if ((Number(l.estoque) || 0) > 0) item.lojas.add(indice);
+        item.vt += Number(l.total_ano) || 0;
+      }
+    }
+
+    // 2) precisa ter estoque positivo nas 4 lojas
+    const elegiveis = Array.from(mapa.values())
+      .filter((p) => p.est.every((e) => e > 0));
+
+    elegiveis.sort((a, b) => {
+      const totalA = a.est.reduce((s, v) => s + v, 0);
+      const totalB = b.est.reduce((s, v) => s + v, 0);
+      if (a.vt !== b.vt) return a.vt - b.vt;   // menos vendido primeiro
+      return totalB - totalA;                  // empate: mais estoque primeiro
+    });
+
+    const escolhidos = elegiveis.slice(0, 30);
+
+    if (!escolhidos.length) {
+      ui.toast('Nenhum produto da categoria com estoque nas 4 lojas.', 'erro');
+      return;
+    }
+
+    // 3) venda média (últimos 3 meses completos) e custo médio (último ano)
+    // Venda média: preço médio de venda = soma(valor_venda)/soma(quantidade)
+    // de produto_vendas_mensais nos 3 últimos meses completos, todas as lojas.
+    // Custo médio: custo médio das entradas = soma(valor_compra)/
+    // soma(qtd_nf_entrada) de preco_analises nos últimos 12 meses.
+    const skus = escolhidos.map((p) => p.sku);
+    const hoje = new Date();
+    const mesesVenda = [];
+    for (let i = 1; i <= 3; i++) {
+      const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+      mesesVenda.push({ ano: d.getFullYear(), mes: d.getMonth() + 1 });
+    }
+    const inicioCusto = new Date(hoje.getFullYear() - 1, hoje.getMonth(), hoje.getDate())
+      .toISOString().slice(0, 10);
+
+    const { data: prods } = await sb.from('produtos')
+      .select('id, sku').in('sku', skus);
+    const skuPorId = new Map((prods || []).map((x) => [x.id, x.sku]));
+    const ids = Array.from(skuPorId.keys());
+
+    const vendas = new Map();
+    for (const { ano: a, mes: m } of mesesVenda) {
+      // eslint-disable-next-line no-await-in-loop
+      const linhasV = await paginar(() => sb.from('produto_vendas_mensais')
+        .select('produto_id, quantidade, valor_venda')
+        .eq('ano', a).eq('mes', m).in('produto_id', ids)
+        .order('produto_id', { ascending: true }));
+      for (const v of linhasV) {
+        const chave = skuPorId.get(v.produto_id);
+        if (!chave || v.valor_venda === null) continue;
+        if (!vendas.has(chave)) vendas.set(chave, { qtd: 0, venda: 0 });
+        const item = vendas.get(chave);
+        item.qtd += Number(v.quantidade) || 0;
+        item.venda += Number(v.valor_venda) || 0;
+      }
+    }
+
+    const custos = new Map();
+    const linhasC = await paginar(() => sb.from('preco_analises')
+      .select('sku, qtd_nf_entrada, valor_compra')
+      .gte('data', inicioCusto).in('sku', skus)
+      .order('sku', { ascending: true }));
+    for (const c of linhasC) {
+      const qtd = Number(c.qtd_nf_entrada) || 0;
+      const valor = Number(c.valor_compra) || 0;
+      if (qtd <= 0 || valor <= 0) continue;
+      if (!custos.has(c.sku)) custos.set(c.sku, { qtd: 0, valor: 0 });
+      const item = custos.get(c.sku);
+      item.qtd += qtd;
+      item.valor += valor;
+    }
+
+    const dados = escolhidos.map((p) => {
+      const v = vendas.get(p.sku);
+      const c = custos.get(p.sku);
+      return {
+        ean: p.ean,
+        cod: p.sku,
+        desc: p.desc,
+        un: p.un,
+        est: p.est.map((e) => Number(e.toFixed(3))),
+        vt: Number(p.vt.toFixed(3)),
+        venda: v && v.qtd > 0 ? Number((v.venda / v.qtd).toFixed(2)) : null,
+        custo: c && c.qtd > 0 ? Number((c.valor / c.qtd).toFixed(2)) : null,
+      };
+    });
+
+    const resposta = await fetch(
+      `assets/relatorio-espaco-saudavel.html?v=${Date.now()}`);
+    if (!resposta.ok) throw new Error('Modelo do relatório não encontrado.');
+    const template = await resposta.text();
+
+    const inicioArray = template.indexOf('[', template.indexOf('const D='));
+    const html = template.slice(0, inicioArray)
+      + JSON.stringify(dados)
+      + template.slice(template.indexOf('];', inicioArray) + 1);
+
+    botao.textContent = 'Publicando…';
+
+    try {
+      const link = await publicarTemporario(html, 'espaco-saudavel');
+      botao.textContent = 'Aguardando o GitHub…';
+      await esperarPublicacao(link);
+      ui.toast('Relatório publicado: ' + link);
+      window.open(link, '_blank');
+    } catch (erroPublicacao) {
+      console.warn(erroPublicacao);
+      ui.toast('Não foi possível publicar (' + erroPublicacao.message
+        + '). Abrindo localmente.', 'erro');
+      const janela = window.open('', '_blank');
+      if (!janela) { ui.toast('Libere pop-ups.', 'erro'); return; }
+      janela.document.write(html);
+      janela.document.close();
+    }
+  } catch (erro) {
+    ui.toast(erro.message, 'erro');
+  } finally {
+    botao.disabled = false;
+    botao.textContent = rotulo;
+  }
+}
+
