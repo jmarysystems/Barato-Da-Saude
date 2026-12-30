@@ -455,6 +455,21 @@ export async function gerarEspacoSaudavel(evento) {
     // Custo médio: custo médio das entradas = soma(valor_compra)/
     // soma(qtd_nf_entrada) de preco_analises nos últimos 12 meses.
     const skus = escolhidos.map((p) => p.sku);
+
+    // Curva A Holding Geral (mesma tabela da Análise): quem NÃO é Curva A
+    // tem a exceção do arredondamento do Club abaixo de R$ 10
+    // (,55–,98 → ,99). Falha aqui para a geração: sem a flag, o Club
+    // sairia com a faixa normal para todos, divergindo da regra.
+    const { data: linhasCurva, error: erroCurva } = await sb
+      .from('curva_a_holding_geral')
+      .select('sku')
+      .in('sku', skus.map(String));
+    if (erroCurva) {
+      throw new Error('Curva A da Holding não carregou ('
+        + erroCurva.message + '). Tente gerar de novo.');
+    }
+    const curvaA = new Set((linhasCurva || []).map((r) => String(r.sku)));
+
     const hoje = new Date();
     const mesesVenda = [];
     for (let i = 1; i <= 3; i++) {
@@ -513,6 +528,7 @@ export async function gerarEspacoSaudavel(evento) {
         vt: Number(p.vt.toFixed(3)),
         venda: v && v.qtd > 0 ? Number((v.venda / v.qtd).toFixed(2)) : null,
         custo: c && c.qtd > 0 ? Number((c.valor / c.qtd).toFixed(2)) : null,
+        curvaA: curvaA.has(String(p.sku)),
       };
     });
 
