@@ -70,6 +70,7 @@ export async function render(raiz, ctx) {
       ${temCanal ? `<td>${ui.esc(e.canal || '—')}</td>` : ''}
       ${temTipo ? `<td>${ui.esc(e.tipo_oferta || '—')}</td>` : ''}
       <td class="acoes">
+        ${e.link_encarte ? `<a class="botao-pequeno" href="${ui.esc(e.link_encarte)}" target="_blank" rel="noopener">Link do Encarte</a>` : ''}
         <a class="botao-pequeno" href="#/barato/${encodeURIComponent(e.id)}">Abrir</a>
         ${podeCriar ? `<button type="button" class="botao-pequeno"
           data-editar="${ui.esc(e.id)}">Editar</button>` : ''}
@@ -122,6 +123,9 @@ export async function render(raiz, ctx) {
         <label class="campo"><span>Descrição</span>
           <input id="descricao" value="${ui.esc(registro.descricao || '')}"
                  placeholder="ex.: NATAL NO CLAECK"></label>
+        <label class="campo"><span>Link do Encarte</span>
+          <input id="link_encarte" value="${ui.esc(registro.link_encarte || '')}"
+                 placeholder="preenchido ao salvar pelo Relatório Completo"></label>
         <div class="grade grade-2">
           <label class="campo"><span>Canal</span>
             <input id="canal" list="canais" value="${ui.esc(registro.canal || '')}"
@@ -204,6 +208,7 @@ export async function render(raiz, ctx) {
       const textoOuNulo = (id) => corpo.querySelector(id).value.trim() || null;
       const novos = {
         descricao: textoOuNulo('#descricao'),
+        link_encarte: textoOuNulo('#link_encarte'),
         canal: textoOuNulo('#canal'),
         tipo_oferta: textoOuNulo('#tipo_oferta'),
         status: textoOuNulo('#status'),
@@ -380,7 +385,7 @@ async function esperarPublicacao(url) {
 
 // ------------------------------------------------ encarte Espaço Saudável
 // Exportada para o detalhe (barato.js) usar o mesmo botão/relatório da lista.
-export async function gerarEspacoSaudavel(evento) {
+export async function gerarEspacoSaudavel(evento, barato = null) {
   const botao = evento?.currentTarget
     || document.getElementById('espaco-saudavel');
   const rotulo = botao.textContent;
@@ -547,7 +552,9 @@ export async function gerarEspacoSaudavel(evento) {
       .filter((p) => p.est.some((e) => e > 0))
       .map((p) => ({ cod: p.sku, ean: p.ean, desc: p.desc }));
     const htmlCompleto = html.replace('const CAT=[];',
-      () => `const CAT=${JSON.stringify(catalogo)};`);
+      () => `const CAT=${JSON.stringify(catalogo)};`)
+      .replace('const BDS=null;',
+        () => `const BDS=${JSON.stringify(barato)};`);
 
     botao.textContent = 'Publicando…';
 

@@ -1,7 +1,7 @@
 // Detalhe do Barato da Saúde: produtos com estoque por loja, filtros, importação e impressão.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228d';
 import * as ui from '../ui.js?v=20261228d';
-import { statusDoBarato, gerarEspacoSaudavel } from './baratos.js?v=20261230a';
+import { statusDoBarato, gerarEspacoSaudavel } from './baratos.js?v=20261230b';
 
 const separar = (loja) => {
   const nome = loja.nome || '';
@@ -144,6 +144,7 @@ export async function render(raiz, ctx, baratoId) {
               ? ` · Segmento: ${ui.esc(barato.segmento_publico)}` : ''}${
             barato.origem ? ` · Origem: ${ui.esc(barato.origem)}${
               barato.origem_id ? ` (${ui.esc(barato.origem_id)})` : ''}` : ''}</p>
+          ${barato.link_encarte ? `<p class="sub">Link do Encarte: <a href="${ui.esc(barato.link_encarte)}" target="_blank" rel="noopener">${ui.esc(barato.link_encarte)}</a></p>` : ''}
           <p class="sub" id="aviso-sql" hidden></p>
         </div>
         <div class="linha-acoes">
@@ -760,7 +761,8 @@ export async function render(raiz, ctx, baratoId) {
 
   botaoImprimir.addEventListener('click', imprimir);
   botaoExportar.addEventListener('click', exportar);
-  raiz.querySelector('#espaco-saudavel')?.addEventListener('click', gerarEspacoSaudavel);
+  raiz.querySelector('#espaco-saudavel')?.addEventListener('click',
+    (ev) => gerarEspacoSaudavel(ev, { id: barato.id, codigo: barato.codigo, nome: barato.nome }));
   raiz.querySelector('#conferencia')?.addEventListener('click', gerarConferencia);
 
 
