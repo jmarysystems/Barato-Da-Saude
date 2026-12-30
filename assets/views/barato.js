@@ -1,7 +1,7 @@
 // Detalhe do Barato da Saúde: produtos com estoque por loja, filtros, importação e impressão.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228d';
 import * as ui from '../ui.js?v=20261228d';
-import { statusDoBarato, gerarEspacoSaudavel } from './baratos.js?v=20261230b';
+import { statusDoBarato, gerarEspacoSaudavel } from './baratos.js?v=20261230c';
 
 const separar = (loja) => {
   const nome = loja.nome || '';
@@ -217,18 +217,57 @@ export async function render(raiz, ctx, baratoId) {
 
     ativos.clear();
     imagens.clear();
+
+    // Estoque exibido é o atual do app (Produtos por Estabelecimento,
+    // produto_por_estabelecimento.estoque — o Estoque Atual da carga
+    // Dados Básicos), puxado por SKU + loja a cada abertura. O
+    // estoques gravado no item fica só como reserva para loja sem
+    // vínculo no PPE. Item salvo pelo relatório pode vir sem
+    // produto_id/unidade: resolve pelo SKU no cadastro.
+    const skus = [...new Set(itens.map((i) => String(i.sku || '')).filter(Boolean))];
+    const produtoPorSku = new Map();
+    for (let i = 0; i < skus.length; i += 200) {
+      const { data, error } = await sb.from('produtos')
+        .select('id, sku, unidade, ativo').in('sku', skus.slice(i, i + 200));
+      if (error) throw new Error(error.message);
+      for (const p of data || []) produtoPorSku.set(String(p.sku), p);
+    }
+    for (const item of itens) {
+      const produto = produtoPorSku.get(String(item.sku || ''));
+      if (!produto) continue;
+      if (!item.produto_id) item.produto_id = produto.id;
+      if (!item.unidade) item.unidade = produto.unidade || item.unidade;
+    }
+
     const ids = [...new Set(itens.map((i) => i.produto_id).filter(Boolean))];
+    const estoqueApp = new Map(); // produto_id|loja_id -> estoque atual
     for (let i = 0; i < ids.length; i += 200) {
       const lote = ids.slice(i, i + 200);
-      const [{ data }, { data: fotos }] = await Promise.all([
-        sb.from('produtos').select('id, ativo').in('id', lote),
+      const [{ data: fotos }, { data: vinculos, error: erroEstoque }] = await Promise.all([
         sb.from('produto_imagens').select('produto_id, url, ordem')
           .in('produto_id', lote).order('ordem'),
+        sb.from('produto_por_estabelecimento')
+          .select('produto_id, loja_id, estoque').in('produto_id', lote),
       ]);
-      for (const p of data || []) ativos.set(p.id, p.ativo !== false);
+      if (erroEstoque) throw new Error(erroEstoque.message);
       for (const f of fotos || []) {
         if (f.url && !imagens.has(f.produto_id)) imagens.set(f.produto_id, f.url);
       }
+      for (const v of vinculos || []) {
+        estoqueApp.set(`${v.produto_id}|${v.loja_id}`, Number(v.estoque) || 0);
+      }
+    }
+    for (const p of produtoPorSku.values()) {
+      ativos.set(p.id, p.ativo !== false);
+    }
+    for (const item of itens) {
+      if (!item.produto_id) continue;
+      const estoques = { ...(item.estoques || {}) };
+      for (const c of colunas) {
+        const atual = estoqueApp.get(`${item.produto_id}|${c.id}`);
+        if (atual !== undefined) estoques[c.id] = atual;
+      }
+      item.estoques = estoques;
     }
   }
 
@@ -345,10 +384,8 @@ export async function render(raiz, ctx, baratoId) {
               ${temAtiva ? `<td>${i.ativa === false ? 'Não' : 'Sim'}</td>` : ''}
               ${colunas.map((c) => {
                 const v = Number(i.estoques?.[c.id]) || 0;
-                return `<td class="num">${podeEditar
-                  ? `<button type="button" class="botao-pequeno"
-                       data-celula="${ui.esc(i.id)}|${ui.esc(c.id)}">${ui.num(v, 3)}</button>`
-                  : ui.num(v, 3)}</td>`;
+                // Estoque atual puxado do app: somente leitura aqui.
+                return `<td class="num" title="Estoque atual do app (Produtos por Estabelecimento)">${ui.num(v, 3)}</td>`;
               }).join('')}
               <td class="num forte">${ui.num(total, 3)}</td>
               <td class="acoes">${podeEditar
@@ -433,41 +470,6 @@ export async function render(raiz, ctx, baratoId) {
             } else {
               Object.assign(item, dados);
             }
-            fechar();
-            desenhar();
-          } catch (erro) { ui.toast(erro.message, 'erro'); }
-        });
-      });
-    }
-
-    for (const b of alvo.querySelectorAll('[data-celula]')) {
-      b.addEventListener('click', () => {
-        const [itemId, lojaId] = b.dataset.celula.split('|');
-        const item = itens.find((i) => i.id === itemId);
-        const loja = colunas.find((c) => c.id === lojaId);
-        if (!item || !loja) return;
-
-        const { fechar, corpo } = ui.modal({
-          titulo: `${loja.codigo} — ${item.sku}`,
-          largura: '460px',
-          corpo: `
-            <p class="sub">${ui.esc(item.descricao || '')}</p>
-            <label class="campo"><span>Estoque</span>
-              <input id="valor" type="number" step="0.001" autofocus
-                     value="${Number(item.estoques?.[lojaId]) || 0}"></label>
-            <div class="linha-acoes" style="margin-top:12px">
-              <button type="button" class="botao-primario" id="salvar">Salvar</button>
-              <button type="button" id="cancelar">Cancelar</button>
-            </div>`,
-        });
-
-        corpo.querySelector('#cancelar').addEventListener('click', fechar);
-        corpo.querySelector('#salvar').addEventListener('click', async () => {
-          const valor = Number(corpo.querySelector('#valor').value) || 0;
-          const estoques = { ...(item.estoques || {}), [lojaId]: valor };
-          try {
-            await atualizar('barato_da_saude_itens', item.id, { estoques });
-            item.estoques = estoques;
             fechar();
             desenhar();
           } catch (erro) { ui.toast(erro.message, 'erro'); }
