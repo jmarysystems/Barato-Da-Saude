@@ -196,6 +196,32 @@ $('#sbds').onclick=async()=>{
       if(!r.ok)throw new Error((corpo&&(corpo.message||corpo.hint))||('Supabase '+r.status));
       return corpo;
     };
+    // estoque atual do app (Produtos por Estabelecimento) por SKU:
+    // grava nos itens junto com produto_id/unidade, para o detalhe
+    // não abrir zerado. Busca antes de publicar: se falhar, nada sai.
+    const skusSalvar=[...new Set(I.flatMap(p=>p.itens.map(x=>String(x.cod))))];
+    const produtoPorSku=new Map();
+    for(let i=0;i<skusSalvar.length;i+=100){
+      const lote=skusSalvar.slice(i,i+100).map(encodeURIComponent).join(',');
+      const prods=await rest('/produtos?select=id,sku,unidade&sku=in.('+lote+')');
+      for(const p of prods||[])produtoPorSku.set(String(p.sku),p);
+    }
+    const idsSalvar=[...produtoPorSku.values()].map(p=>p.id);
+    const estoquePorProduto=new Map();
+    for(let i=0;i<idsSalvar.length;i+=100){
+      const lote=idsSalvar.slice(i,i+100).join(',');
+      const vinculos=await rest('/produto_por_estabelecimento?select=produto_id,loja_id,estoque&produto_id=in.('+lote+')');
+      for(const v of vinculos||[]){
+        if(!estoquePorProduto.has(v.produto_id))estoquePorProduto.set(v.produto_id,{});
+        estoquePorProduto.get(v.produto_id)[v.loja_id]=Number(v.estoque)||0;
+      }
+    }
+    const dadosDoItem=(x)=>{
+      const produto=produtoPorSku.get(String(x.cod));
+      return {produto_id:produto?produto.id:null,
+        unidade:produto?(produto.unidade||null):null,
+        estoques:produto?(estoquePorProduto.get(produto.id)||{}):{}};
+    };
     // token de publicação (mesmo mecanismo do app: config_publicacao)
     const cfg=await rest('/config_publicacao?select=github_token&id=eq.1');
     const tokenGit=cfg&&cfg[0]&&cfg[0].github_token;
@@ -235,6 +261,16 @@ $('#sbds').onclick=async()=>{
         method:'PATCH',headers:{'Prefer':'return=representation'},
         body:JSON.stringify({link_encarte:linkPublicado,atualizado_em:new Date().toISOString()})});
       if(!linhas||!linhas.length)throw new Error('Encarte '+codigo+' não encontrado para gravar o link.');
+      // atualiza estoque/produto_id/unidade dos itens já existentes
+      const existentesItens=await rest('/barato_da_saude_itens?select=id,sku&barato_da_saude_id=eq.'
+        +encodeURIComponent(E.bds.id));
+      const itemPorSku=new Map(I.flatMap(p=>p.itens.map(x=>[String(x.cod),x])));
+      for(const gravado of existentesItens||[]){
+        const x=itemPorSku.get(String(gravado.sku));
+        if(!x)continue;
+        await rest('/barato_da_saude_itens?id=eq.'+encodeURIComponent(gravado.id),
+          {method:'PATCH',body:JSON.stringify(dadosDoItem(x))});
+      }
     }else{
       const ano=E.de.slice(0,4),prefixo='BDS-'+ano+'-';
       const existentes=await rest('/barato_da_saude?select=codigo&codigo=like.'+encodeURIComponent(prefixo+'%'));
@@ -249,7 +285,7 @@ $('#sbds').onclick=async()=>{
       if(!novoId)throw new Error('O encarte não foi criado.');
       E.bds={id:novoId,codigo};
       const itens=I.flatMap(p=>p.itens.map(x=>({barato_da_saude_id:novoId,sku:String(x.cod),
-        ean:String(x.ean||''),descricao:p.desc,estoques:{},
+        ean:String(x.ean||''),descricao:p.desc,...dadosDoItem(x),
         preco_venda:p.preco,preco_promocional:p.club,ativa:true})));
       if(itens.length)await rest('/barato_da_saude_itens',{method:'POST',body:JSON.stringify(itens)});
     }
