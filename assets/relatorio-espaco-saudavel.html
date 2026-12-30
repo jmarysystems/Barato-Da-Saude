@@ -126,6 +126,7 @@ nav button.on,#xl{background:#14603a;color:#fff}
 .de{font-size:2cqw}.vip{background:#ffd21f;border-radius:1cqw;padding:.5cqw;font-size:1.6cqw;font-weight:800}.vip b{display:block;font-size:3.8cqw;color:#c5161d;white-space:nowrap}
 .art .vip{background:#ff6b1a}.art .vip b{color:#111}
 .hero{grid-column:2;justify-content:center;border:3px solid #ffd21f}.hero .f{height:38cqw}.hero h3{flex:0;font-size:3.2cqw}.hero .vip b{font-size:6.5cqw}
+.p.larga{align-items:center}.p.larga>*{box-sizing:border-box;width:100%}.p.larga .f{width:min(100%,52cqw)}.p.larga h3{font-size:2.3cqw}
 .wrap{overflow-x:auto;background:#fff}table{border-collapse:collapse;width:100%;min-width:620px;font-size:13px}th{background:#14603a;color:#fff;padding:8px}td{border:1px solid #d5e2d8;padding:6px 8px;vertical-align:middle}td.c{text-align:center;white-space:nowrap}tr.hl td{background:#ffd21f}
 [hidden]{display:none!important}@media print{nav{display:none}body{background:#fff;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.p{break-inside:avoid}}
 </style><main>
@@ -143,8 +144,9 @@ const br=d=>d.split('-').reverse().join('/');
 const periodo='Ofertas de '+br(E.de)+' a '+br(E.ate);
 document.querySelector('.per').textContent=periodo;
 $('.val').textContent=periodo+' ou enquanto houver disponibilidade de estoque';
-function card(i){const p=I[i],hero=i===E.destaque&&I.length>6,rows=Math.min(4,Math.ceil((I.length-4)/2));
-return `<article class="p${hero?' hero':''}"${hero?` style="grid-row:2/span ${Math.max(1,rows)}"`:''}><div class="f" data-i="${i}">${p.foto?`<img src="${p.foto}" alt="">`:'📷 foto'}</div><h3 contenteditable data-i="${i}">${h(p.desc)}</h3><div class="de">${rs(p.preco)}</div>${p.club===null?'':`<div class="vip">CLUB CLAECK VIP<b>${rs(p.club)}</b></div>`}</article>`}
+function larguraUltimo(n){if(n<=6)return n%3?4-n%3:1;const rows=Math.min(4,Math.ceil((n-4)/2)),abaixo=n-4-2*rows;return abaixo<=0?1:(abaixo%3?4-abaixo%3:1)}
+function card(i,pos,ordem){const p=I[i],hero=i===E.destaque&&I.length>6,rows=Math.min(4,Math.ceil((I.length-4)/2)),span=pos===ordem.length-1?larguraUltimo(I.length):1;
+return `<article class="p${hero?' hero':''}${span>1?' larga':''}"${hero?` style="grid-row:2/span ${Math.max(1,rows)}"`:span>1?` style="grid-column:span ${span}"`:''}><div class="f" data-i="${i}">${p.foto?`<img src="${p.foto}" alt="">`:'📷 foto'}</div><h3 contenteditable data-i="${i}">${h(p.desc)}</h3><div class="de">${rs(p.preco)}</div>${p.club===null?'':`<div class="vip">CLUB CLAECK VIP<b>${rs(p.club)}</b></div>`}</article>`}
 function desenhar(){const ordem=I.map((_,i)=>i);
 if(I.length>6){ordem.splice(E.destaque,1);ordem.splice(3,0,E.destaque)}
 document.querySelectorAll('.grid').forEach(g=>g.innerHTML=ordem.map(card).join(''));
