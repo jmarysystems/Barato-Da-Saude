@@ -31,7 +31,7 @@ tfoot td{font-weight:650;background:#fafbfa}
 <p class="sub">30 produtos com estoque positivo nas 4 lojas · vendas de 01/01 a 03/12/2026 · gerado em 04/12/2026</p>
 </header>
 <div class="bar"><button id="exp" type="button">Exportar para CSV</button></div>
-<p class="note"><b>Venda média</b>: preço médio de venda dos últimos 3 meses completos (soma do valor de venda ÷ quantidade vendida, todas as lojas). <b>Custo médio</b>: custo médio das entradas do último ano (soma do valor de compra ÷ quantidade de entrada das notas). <b>Club Claeck VIP</b> = custo + 20%. <b>Margem</b> = lucro ÷ venda média e <b>Markup</b> = lucro ÷ custo médio (lucro = venda média − custo médio). Os valores vêm preenchidos e podem ser editados; Club, margem e markup recalculam na hora e saem no CSV.</p>
+<p class="note"><b>Venda média</b>: preço médio de venda dos últimos 3 meses completos (soma do valor de venda ÷ quantidade vendida, todas as lojas). <b>Custo médio</b>: custo médio das entradas do último ano (soma do valor de compra ÷ quantidade de entrada das notas). <b>Club Claeck VIP</b> = custo + 20%, arredondado pela regra da Análise (abaixo de R$ 10 termina ,49/,59/,99, com a exceção de quem não é Curva A Holding Geral: ,55 a ,98 vai para ,99; de R$ 10 para cima, ,99 mais próximo). <b>Margem</b> = lucro ÷ venda média e <b>Markup</b> = lucro ÷ custo médio (lucro = venda média − custo médio). Os valores vêm preenchidos e podem ser editados; Club, margem e markup recalculam na hora e saem no CSV.</p>
 <div class="wrap"><table id="t">
 <thead><tr>
 <th class="l">EAN</th><th>Código</th><th class="l">Descrição</th>
@@ -60,9 +60,24 @@ D.forEach((r,i)=>{
   `<td class="num club" id="c${i}">-</td><td class="num" id="m${i}">-</td><td class="num" id="k${i}">-</td>`;
   tb.appendChild(tr);
 });
+// Arredondamento do Club Claeck VIP (regra da Análise, duas faixas):
+// < R$ 10 termina ,49/,59/,99; >= R$ 10 só ,99 mais próximo.
+// Exceção NÃO Curva A Holding Geral (,55-,98 -> ,99) só quando
+// r.curvaA === false (flag gravada na geração, tabela
+// curva_a_holding_geral); relatório antigo sem a flag: faixa normal.
+function arredondarClub(valor, curvaA){
+  const v=Number(valor)||0;
+  if(v<=0)return null;
+  const inteiro=Math.floor(v), cent=Math.round((v-inteiro)*100);
+  if(v>=10)return cent>=50?inteiro+0.99:inteiro-1+0.99;
+  if(curvaA===false&&cent>=55)return inteiro+0.99;
+  if(cent<=48)return inteiro+0.49;
+  if(cent<=58)return inteiro+0.59;
+  return inteiro+0.99;
+}
 function calc(i){
   const r=D[i];
-  r.club=(r.custo!==null&&r.custo>0)?r.custo*1.2:null;
+  r.club=(r.custo!==null&&r.custo>0)?arredondarClub(r.custo*1.2,r.curvaA):null;
   if(r.venda!==null&&r.venda>0&&r.custo!==null&&r.custo>0){
     const lucro=r.venda-r.custo;
     r.marg=lucro/r.venda*100;r.mk=lucro/r.custo*100;
