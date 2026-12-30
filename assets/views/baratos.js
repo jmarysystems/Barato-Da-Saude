@@ -397,57 +397,105 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
     const { data: lojas } = await sb.from('arm_lojas').select('id, nome').order('nome');
     const CATEGORIA = 'ESPACO SAUDAVEL';
 
-    // 1) produtos da categoria nas 4 lojas
-    // A coluna categoria da view vem nula; resolve pela categoria do cadastro.
+    // 1) produtos ATIVOS da categoria + estoque do app (PPE), a mesma
+    // fonte do detalhe: produto_por_estabelecimento.estoque.
+    // Regra do Cleilson (30/12/2026): maiores estoques da categoria,
+    // com estoque em todas as lojas.
     const { data: cats } = await sb.from('arm_categorias')
       .select('id').ilike('descricao', CATEGORIA);
     const categoriaId = cats && cats[0] ? cats[0].id : null;
     const produtosCat = categoriaId
       ? await paginar(() => sb.from('produtos')
-        .select('sku').eq('categoria_id', categoriaId)
+        .select('id, sku, ean, descricao, unidade')
+        .eq('categoria_id', categoriaId).eq('ativo', true)
         .order('sku', { ascending: true }))
       : [];
-    const skusCat = produtosCat.map((p) => p.sku);
-    const linhas = [];
-    for (let i = 0; i < skusCat.length; i += 100) {
-      const lote = skusCat.slice(i, i + 100);
-      // eslint-disable-next-line no-await-in-loop
-      linhas.push(...await paginar(() => sb.from('produto_estoque_vendas_mensais')
-        .select('sku, ean, descricao, unidade, loja_id, estoque, total_ano')
-        .eq('ano', anoRef)
-        .in('sku', lote)
-        .order('sku', { ascending: true })));
-    }
 
     const mapa = new Map();
-    for (const l of linhas) {
-      if (!mapa.has(l.sku)) {
-        mapa.set(l.sku, {
-          sku: l.sku, ean: l.ean || '', desc: l.descricao || '', un: l.unidade || '',
-          est: [0, 0, 0, 0], vt: 0, lojas: new Set(),
-        });
-      }
-      const item = mapa.get(l.sku);
-      const indice = lojas.findIndex((x) => x.id === l.loja_id);
-      if (indice >= 0) {
-        item.est[indice] += Number(l.estoque) || 0;
-        if ((Number(l.estoque) || 0) > 0) item.lojas.add(indice);
-        item.vt += Number(l.total_ano) || 0;
+    const porId = new Map();
+    for (const p of produtosCat) {
+      const item = {
+        sku: p.sku, ean: p.ean || '', desc: p.descricao || '',
+        un: p.unidade || '', est: [0, 0, 0, 0], vt: 0,
+      };
+      mapa.set(p.sku, item);
+      porId.set(p.id, item);
+    }
+    const idsCat = produtosCat.map((p) => p.id);
+    for (let i = 0; i < idsCat.length; i += 100) {
+      const lote = idsCat.slice(i, i + 100);
+      // eslint-disable-next-line no-await-in-loop
+      const vinculos = await paginar(() => sb
+        .from('produto_por_estabelecimento')
+        .select('produto_id, loja_id, estoque')
+        .in('produto_id', lote)
+        .order('produto_id', { ascending: true }));
+      for (const v of vinculos) {
+        const item = porId.get(v.produto_id);
+        const indice = lojas.findIndex((x) => x.id === v.loja_id);
+        if (item && indice >= 0) item.est[indice] += Number(v.estoque) || 0;
       }
     }
 
-    // 2) precisa ter estoque positivo nas 4 lojas
+    // 2) precisa ter estoque positivo nas 4 lojas (PPE)
     const elegiveis = Array.from(mapa.values())
       .filter((p) => p.est.every((e) => e > 0));
 
+    // vendas do ano só como desempate/exibição (view mensal, como hoje)
+    const skusElegiveis = elegiveis.map((p) => p.sku);
+    for (let i = 0; i < skusElegiveis.length; i += 100) {
+      const lote = skusElegiveis.slice(i, i + 100);
+      // eslint-disable-next-line no-await-in-loop
+      const linhasVt = await paginar(() => sb
+        .from('produto_estoque_vendas_mensais')
+        .select('sku, total_ano')
+        .eq('ano', anoRef)
+        .in('sku', lote)
+        .order('sku', { ascending: true }));
+      for (const l of linhasVt) {
+        const item = mapa.get(l.sku);
+        if (item) item.vt += Number(l.total_ano) || 0;
+      }
+    }
+
+    // maiores estoques primeiro; menores vendas só desempata
     elegiveis.sort((a, b) => {
       const totalA = a.est.reduce((s, v) => s + v, 0);
       const totalB = b.est.reduce((s, v) => s + v, 0);
-      if (a.vt !== b.vt) return a.vt - b.vt;   // menos vendido primeiro
-      return totalB - totalA;                  // empate: mais estoque primeiro
+      if (totalB !== totalA) return totalB - totalA;
+      if (a.vt !== b.vt) return a.vt - b.vt;
+      return Number(a.sku) - Number(b.sku);
     });
 
-    const escolhidos = elegiveis.slice(0, 30);
+    // top 30 grupos/sabores como hoje: família SABORES conta um
+    // (mesma familia() do modelo); os sabores elegíveis entram pelo CAT.
+    const familia = (desc) => {
+      const d = String(desc).toUpperCase().replace(/\s+/g, ' ').trim();
+      const t = (d.match(/\d+(?:,\d+)? ?(?:KG|G|ML|L)\b/) || [''])[0];
+      const n = (x) => `${x} ${t}`.trim();
+      if (/^(CAST|MIX).*SOLT/.test(d)) {
+        return n(/CARAM/.test(d)
+          ? 'CASTANHA DE CAJU SOLT SAUDÁVEIS CARAMELIZADA SABORES'
+          : 'CASTANHA SOLT SAUDÁVEIS SABORES');
+      }
+      if (/^XAROPE VPM/.test(d)) return n('XAROPE VPM SABORES');
+      if (/^FARINHA RUST.*SOLT/.test(d)) return n('FARINHA RÚSTICA SOLT SAUDÁVEIS SABORES');
+      if (/^GRANOLA.*KOBBER/.test(d)) return n('GRANOLA KOBBER SABORES');
+      return d.replace(/\bCAST CAJU\b/g, 'CASTANHA DE CAJU')
+        .replace(/\bSAUDAVEIS\b/g, 'SAUDÁVEIS')
+        .replace(/\bSAUDAVEL\b/g, 'SAUDÁVEL')
+        .replace(/\bBISNAG\b/g, 'BISNAGA').replace(/\bPO\b/g, 'PÓ');
+    };
+    const escolhidos = [];
+    const gruposVistos = new Set();
+    for (const p of elegiveis) {
+      const nome = familia(p.desc);
+      const chave = / SABORES/.test(nome) ? nome : `${nome}|${p.sku}`;
+      if (gruposVistos.has(chave)) continue;
+      gruposVistos.add(chave);
+      escolhidos.push(p);
+      if (escolhidos.length >= 30) break;
+    }
 
     if (!escolhidos.length) {
       ui.toast('Nenhum produto da categoria com estoque nas 4 lojas.', 'erro');
@@ -547,9 +595,9 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
       + JSON.stringify(dados)
       + template.slice(template.indexOf('];', inicioArray) + 1);
 
-    // todos os sabores da categoria com estoque, para a Tabela de dados agrupada
-    const catalogo = Array.from(mapa.values())
-      .filter((p) => p.est.some((e) => e > 0))
+    // sabores da categoria para a Tabela de dados agrupada: só os
+    // elegíveis (ativo, estoque > 0 nas 4 lojas no PPE), como a seleção
+    const catalogo = elegiveis
       .map((p) => ({ cod: p.sku, ean: p.ean, desc: p.desc }));
     const htmlCompleto = html.replace('const CAT=[];',
       () => `const CAT=${JSON.stringify(catalogo)};`)
