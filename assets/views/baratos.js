@@ -399,8 +399,8 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
 
     // 1) produtos ATIVOS da categoria + estoque do app (PPE), a mesma
     // fonte do detalhe: produto_por_estabelecimento.estoque.
-    // Regra do Cleilson (30/12/2026): maiores estoques da categoria,
-    // com estoque em todas as lojas.
+    // Regra do Cleilson (31/12/2026): maior estoque, estoque nas
+    // 4 lojas e que menos vendem.
     const { data: cats } = await sb.from('arm_categorias')
       .select('id').ilike('descricao', CATEGORIA);
     const categoriaId = cats && cats[0] ? cats[0].id : null;
@@ -441,7 +441,7 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
     const elegiveis = Array.from(mapa.values())
       .filter((p) => p.est.every((e) => e > 0));
 
-    // vendas do ano só como desempate/exibição (view mensal, como hoje)
+    // vendas do ano (view mensal): critério principal da ordenação
     const skusElegiveis = elegiveis.map((p) => p.sku);
     for (let i = 0; i < skusElegiveis.length; i += 100) {
       const lote = skusElegiveis.slice(i, i + 100);
@@ -458,17 +458,18 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
       }
     }
 
-    // maiores estoques primeiro; menores vendas só desempata
+    // que menos vendem primeiro (vendido no ano); maior estoque
+    // total desempata. Elegível já exige estoque > 0 nas 4 lojas.
     elegiveis.sort((a, b) => {
+      if (a.vt !== b.vt) return a.vt - b.vt;
       const totalA = a.est.reduce((s, v) => s + v, 0);
       const totalB = b.est.reduce((s, v) => s + v, 0);
       if (totalB !== totalA) return totalB - totalA;
-      if (a.vt !== b.vt) return a.vt - b.vt;
       return Number(a.sku) - Number(b.sku);
     });
 
     // top 30 grupos/sabores como hoje: família SABORES conta um
-    // (mesma familia() do modelo); os sabores elegíveis entram pelo CAT.
+    // (mesma familia() do modelo); Gerar usa só os listados, nesta ordem.
     const familia = (desc) => {
       const d = String(desc).toUpperCase().replace(/\s+/g, ' ').trim();
       const t = (d.match(/\d+(?:,\d+)? ?(?:KG|G|ML|L)\b/) || [''])[0];
