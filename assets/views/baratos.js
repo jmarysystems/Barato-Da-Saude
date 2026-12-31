@@ -595,10 +595,11 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
       + JSON.stringify(dados)
       + template.slice(template.indexOf('];', inicioArray) + 1);
 
-    // sabores da categoria para a Tabela de dados agrupada: só os
-    // elegíveis (ativo, estoque > 0 nas 4 lojas no PPE), como a seleção
-    const catalogo = elegiveis
-      .map((p) => ({ cod: p.sku, ean: p.ean, desc: p.desc }));
+    // Regra do Cleilson (31/12/2026): o Gerar Relatório Completo usa
+    // somente os itens já listados na tabela, na ordem da tabela.
+    // O catálogo de sabores não vai mais: completar pelo catálogo
+    // trazia item fora da tabela, inclusive sem estoque.
+    const catalogo = [];
     const htmlCompleto = html.replace('const CAT=[];',
       () => `const CAT=${JSON.stringify(catalogo)};`)
       .replace('const BDS=null;',
