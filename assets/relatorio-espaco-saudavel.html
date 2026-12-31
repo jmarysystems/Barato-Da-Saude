@@ -199,7 +199,15 @@ $('#sbds').onclick=async()=>{
     // estoque atual do app (Produtos por Estabelecimento) por SKU:
     // grava nos itens junto com produto_id/unidade, para o detalhe
     // não abrir zerado. Busca antes de publicar: se falhar, nada sai.
-    const skusSalvar=[...new Set(I.flatMap(p=>p.itens.map(x=>String(x.cod))))];
+    // Regra do Cleilson (31/12/2026): ao salvar, grava TODOS os itens
+    // da aba Tabela de dados, incluindo sabores expandidos (p.sabores).
+    // SKU repetido entre grupos entra uma vez (primeiro grupo).
+    const itensSalvar=[];const skuVistoSalvar=new Set();
+    for(const p of I)for(const x of itensTabela(p)){
+      const sku=String(x.cod);if(skuVistoSalvar.has(sku))continue;
+      skuVistoSalvar.add(sku);itensSalvar.push({p,x,sku});
+    }
+    const skusSalvar=itensSalvar.map(i=>i.sku);
     const produtoPorSku=new Map();
     for(let i=0;i<skusSalvar.length;i+=100){
       const lote=skusSalvar.slice(i,i+100).map(encodeURIComponent).join(',');
@@ -261,16 +269,22 @@ $('#sbds').onclick=async()=>{
         method:'PATCH',headers:{'Prefer':'return=representation'},
         body:JSON.stringify({link_encarte:linkPublicado,atualizado_em:new Date().toISOString()})});
       if(!linhas||!linhas.length)throw new Error('Encarte '+codigo+' não encontrado para gravar o link.');
-      // atualiza estoque/produto_id/unidade dos itens já existentes
+      // atualiza os itens da Tabela já existentes e insere os que
+      // faltam (sabores expandidos), sem duplicar SKU já gravado.
       const existentesItens=await rest('/barato_da_saude_itens?select=id,sku&barato_da_saude_id=eq.'
         +encodeURIComponent(E.bds.id));
-      const itemPorSku=new Map(I.flatMap(p=>p.itens.map(x=>[String(x.cod),x])));
-      for(const gravado of existentesItens||[]){
-        const x=itemPorSku.get(String(gravado.sku));
-        if(!x)continue;
-        await rest('/barato_da_saude_itens?id=eq.'+encodeURIComponent(gravado.id),
-          {method:'PATCH',body:JSON.stringify(dadosDoItem(x))});
+      const gravadoPorSku=new Map((existentesItens||[]).map(g=>[String(g.sku),g]));
+      const novosItens=[];
+      for(const {p,x,sku} of itensSalvar){
+        const dados={ean:String(x.ean||''),descricao:p.desc,...dadosDoItem(x),
+          preco_venda:p.preco,preco_promocional:p.club,ativa:true};
+        const gravado=gravadoPorSku.get(sku);
+        if(gravado)await rest('/barato_da_saude_itens?id=eq.'+encodeURIComponent(gravado.id),
+          {method:'PATCH',body:JSON.stringify(dados)});
+        else novosItens.push({barato_da_saude_id:E.bds.id,sku,...dados});
       }
+      if(novosItens.length)await rest('/barato_da_saude_itens',
+        {method:'POST',body:JSON.stringify(novosItens)});
     }else{
       const ano=E.de.slice(0,4),prefixo='BDS-'+ano+'-';
       const existentes=await rest('/barato_da_saude?select=codigo&codigo=like.'+encodeURIComponent(prefixo+'%'));
@@ -284,9 +298,9 @@ $('#sbds').onclick=async()=>{
       const novoId=criado&&criado[0]&&criado[0].id;
       if(!novoId)throw new Error('O encarte não foi criado.');
       E.bds={id:novoId,codigo};
-      const itens=I.flatMap(p=>p.itens.map(x=>({barato_da_saude_id:novoId,sku:String(x.cod),
+      const itens=itensSalvar.map(({p,x,sku})=>({barato_da_saude_id:novoId,sku,
         ean:String(x.ean||''),descricao:p.desc,...dadosDoItem(x),
-        preco_venda:p.preco,preco_promocional:p.club,ativa:true})));
+        preco_venda:p.preco,preco_promocional:p.club,ativa:true}));
       if(itens.length)await rest('/barato_da_saude_itens',{method:'POST',body:JSON.stringify(itens)});
     }
     bt.textContent='Salvo ✓';
@@ -315,8 +329,9 @@ function grupos(){const m=new Map();
 for(const r of comPreco()){const nome=familia(r.desc),k=/ SABORES/.test(nome)?nome:nome+'|'+r.cod;
 if(!m.has(k)){const preco=+r.venda.toFixed(2),club=r.club?+r.club.toFixed(2):null;m.set(k,{desc:nome,preco,club:club!==null&&club<preco?club:null,itens:[]})}
 const p=m.get(k);if(+r.venda.toFixed(2)!==p.preco)p.varios=true;p.itens.push({ean:r.ean,cod:r.cod})}
-// Regra do Cleilson (31/12/2026): Encarte/Arte pronta e Salvar pegam
-// SOMENTE os itens já listados nesta tabela (D), na ordem da tabela.
+// Regra do Cleilson (31/12/2026): Encarte/Arte pronta pegam SOMENTE
+// os itens já listados nesta tabela (D), na ordem da tabela. Ao
+// Salvar, grava todos os itens da Tabela de dados (com sabores).
 // A aba Tabela de dados (e Excel/Copiar dela) expande o SABORES pelo
 // catálogo (CAT): todos da mesma marca, mesma família semelhante e
 // mesma gramatura (familia() inclui a gramatura), em p.sabores.
