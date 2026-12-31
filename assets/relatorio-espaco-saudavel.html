@@ -315,8 +315,10 @@ function grupos(){const m=new Map();
 for(const r of comPreco()){const nome=familia(r.desc),k=/ SABORES/.test(nome)?nome:nome+'|'+r.cod;
 if(!m.has(k)){const preco=+r.venda.toFixed(2),club=r.club?+r.club.toFixed(2):null;m.set(k,{desc:nome,preco,club:club!==null&&club<preco?club:null,itens:[]})}
 const p=m.get(k);if(+r.venda.toFixed(2)!==p.preco)p.varios=true;p.itens.push({ean:r.ean,cod:r.cod})}
-for(const p of m.values()){if(!/ SABORES/.test(p.desc))continue;
-for(const c of CAT)if(familia(c.desc)===p.desc&&![...m.values()].some(g=>g.itens.some(i=>String(i.cod)===String(c.cod))))p.itens.push({ean:c.ean,cod:c.cod})}
+// Regra do Cleilson (31/12/2026): o Relatório Completo pega SOMENTE os
+// itens já listados nesta tabela (D), na ordem da tabela, de cima para
+// baixo. Nada de completar sabores pelo catálogo (CAT): era isso que
+// trazia item fora da tabela, inclusive sem estoque em alguma loja.
 return[...m.values()]}
 const escolhidos=()=>grupos().slice(0,Math.max(0,parseInt(g('qtd').value,10)||0));
 function atualizar(){const l=escolhidos(),ant=g('dest').value;
