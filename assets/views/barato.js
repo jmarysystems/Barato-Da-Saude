@@ -1,7 +1,7 @@
 // Detalhe do Barato da Saúde: produtos com estoque por loja, filtros, importação e impressão.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261228d';
 import * as ui from '../ui.js?v=20261228d';
-import { statusDoBarato, gerarEspacoSaudavel } from './baratos.js?v=20261231b';
+import { statusDoBarato, gerarEspacoSaudavel } from './baratos.js?v=20261231c';
 
 const separar = (loja) => {
   const nome = loja.nome || '';

@@ -406,7 +406,7 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
     const categoriaId = cats && cats[0] ? cats[0].id : null;
     const produtosCat = categoriaId
       ? await paginar(() => sb.from('produtos')
-        .select('id, sku, ean, descricao, unidade')
+        .select('id, sku, ean, descricao, unidade, marca_id')
         .eq('categoria_id', categoriaId).eq('ativo', true)
         .order('sku', { ascending: true }))
       : [];
@@ -416,7 +416,7 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
     for (const p of produtosCat) {
       const item = {
         sku: p.sku, ean: p.ean || '', desc: p.descricao || '',
-        un: p.unidade || '', est: [0, 0, 0, 0], vt: 0,
+        un: p.unidade || '', marca: p.marca_id || null, est: [0, 0, 0, 0], vt: 0,
       };
       mapa.set(p.sku, item);
       porId.set(p.id, item);
@@ -583,6 +583,7 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
         venda: v && v.qtd > 0 ? Number((v.venda / v.qtd).toFixed(2)) : null,
         custo: c && c.qtd > 0 ? Number((c.valor / c.qtd).toFixed(2)) : null,
         curvaA: curvaA.has(String(p.sku)),
+        marca: p.marca || null,
       };
     });
 
@@ -597,10 +598,31 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
       + template.slice(template.indexOf('];', inicioArray) + 1);
 
     // Regra do Cleilson (31/12/2026): o Gerar Relatório Completo usa
-    // somente os itens já listados na tabela, na ordem da tabela.
-    // O catálogo de sabores não vai mais: completar pelo catálogo
-    // trazia item fora da tabela, inclusive sem estoque.
-    const catalogo = [];
+    // somente os itens já listados na tabela, na ordem da tabela, no
+    // Encarte/Arte pronta e ao salvar. O catálogo volta SÓ para a aba
+    // Tabela de dados (e Excel/Copiar dela): no lugar do SABORES entram
+    // todos os produtos da mesma marca, semelhantes (mesma família
+    // SABORES) e da mesma gramatura, mesmo sem estoque nas 4 lojas.
+    // Sem restringir à categoria: CASTANHA SOLT 100G inclui o 117336,
+    // de outra categoria, como no modelo dele.
+    const familiasSabores = new Set(escolhidos
+      .map((p) => familia(p.desc)).filter((n) => / SABORES/.test(n)));
+    const marcasSabores = [...new Set(escolhidos
+      .filter((p) => / SABORES/.test(familia(p.desc)) && p.marca)
+      .map((p) => p.marca))];
+    let catalogo = [];
+    if (marcasSabores.length) {
+      const produtosMarca = await paginar(() => sb.from('produtos')
+        .select('sku, ean, descricao, marca_id')
+        .in('marca_id', marcasSabores).eq('ativo', true)
+        .order('sku', { ascending: true }));
+      catalogo = produtosMarca
+        .filter((p) => familiasSabores.has(familia(p.descricao)))
+        .map((p) => ({
+          ean: p.ean || '', cod: p.sku, desc: p.descricao || '',
+          marca: p.marca_id || null,
+        }));
+    }
     const htmlCompleto = html.replace('const CAT=[];',
       () => `const CAT=${JSON.stringify(catalogo)};`)
       .replace('const BDS=null;',
