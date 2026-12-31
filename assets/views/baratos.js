@@ -599,7 +599,8 @@ export async function gerarEspacoSaudavel(evento, barato = null) {
 
     // Regra do Cleilson (31/12/2026): o Gerar Relatório Completo usa
     // somente os itens já listados na tabela, na ordem da tabela, no
-    // Encarte/Arte pronta e ao salvar. O catálogo volta SÓ para a aba
+    // Encarte/Arte pronta. Ao salvar, grava todos os itens da Tabela
+    // de dados, incluindo sabores expandidos. O catálogo volta para a aba
     // Tabela de dados (e Excel/Copiar dela): no lugar do SABORES entram
     // todos os produtos da mesma marca, semelhantes (mesma família
     // SABORES) e da mesma gramatura, mesmo sem estoque nas 4 lojas.
