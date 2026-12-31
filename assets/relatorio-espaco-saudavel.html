@@ -138,7 +138,7 @@ nav button.on,#xl{background:#14603a;color:#fff}
 <input type="file" id="up" accept="image/*" hidden></main>
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <script>
-const $=s=>document.querySelector(s),I=E.itens;
+const $=s=>document.querySelector(s),I=E.itens,itensTabela=p=>(p.sabores&&p.sabores.length?p.sabores:p.itens);
 const h=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const rs=v=>v===null?'-':'R$ '+v.toFixed(2).replace('.',',');
 const br=d=>d.split('-').reverse().join('/');
@@ -151,22 +151,22 @@ return `<article class="p${hero?' hero':''}${span>1?' larga':''}"${hero?` style=
 function desenhar(){const ordem=I.map((_,i)=>i);
 if(I.length>6){ordem.splice(E.destaque,1);ordem.splice(3,0,E.destaque)}
 document.querySelectorAll('.grid').forEach(g=>g.innerHTML=ordem.map(card).join(''));
-$('tbody').innerHTML=I.map((p,i)=>{const s=`rowspan="${p.itens.length}"`;return p.itens.map((x,j)=>`<tr class="${i===E.destaque?'hl':''}">${j?'':`<td class="c" ${s}>${i+1}</td>`}<td class="c">${h(x.ean)}</td><td class="c">${h(x.cod)}</td>${j?'':`<td ${s}>${h(p.desc)}</td><td class="c" ${s}>${rs(p.preco)}</td><td class="c" ${s}><b>${rs(p.club)}</b></td>`}</tr>`).join('')}).join('')}
+$('tbody').innerHTML=I.map((p,i)=>{const lista=itensTabela(p),s=`rowspan="${lista.length}"`;return lista.map((x,j)=>`<tr class="${i===E.destaque?'hl':''}">${j?'':`<td class="c" ${s}>${i+1}</td>`}<td class="c">${h(x.ean)}</td><td class="c">${h(x.cod)}</td>${j?'':`<td ${s}>${h(p.desc)}</td><td class="c" ${s}>${rs(p.preco)}</td><td class="c" ${s}><b>${rs(p.club)}</b></td>`}</tr>`).join('')}).join('')}
 desenhar();
 let alvo;
 document.addEventListener('click',e=>{const f=e.target.closest('.f');if(f){alvo=+f.dataset.i;$('#up').click()}
 const v=e.target.dataset.v;if(v)document.querySelectorAll('[data-v]').forEach(b=>{b.classList.toggle('on',b.dataset.v===v);$('#'+b.dataset.v).hidden=b.dataset.v!==v})});
 $('#up').onchange=e=>{const a=e.target.files[0];if(!a)return;const r=new FileReader();r.onload=()=>{I[alvo].foto=r.result;desenhar()};r.readAsDataURL(a);e.target.value=''};
 document.addEventListener('focusout',e=>{if(e.target.matches('h3[contenteditable]')){I[+e.target.dataset.i].desc=e.target.textContent.trim();setTimeout(desenhar)}});
-const linhas=()=>[['Nº','EAN','Cód. interno','Descrição','Preço','Club Claeck VIP']].concat(I.flatMap((p,i)=>p.itens.map(x=>[i+1,String(x.ean),x.cod,p.desc,p.preco,p.club])));
+const linhas=()=>[['Nº','EAN','Cód. interno','Descrição','Preço','Club Claeck VIP']].concat(I.flatMap((p,i)=>itensTabela(p).map(x=>[i+1,String(x.ean),x.cod,p.desc,p.preco,p.club])));
 $('#xl').onclick=()=>{if(!window.XLSX){$('#xl').textContent='Sem internet para exportar';return}
 const s=XLSX.utils.aoa_to_sheet(linhas()),borda={style:'thin',color:{rgb:'999999'}};s['!cols']=[5,18,14,66,12,18].map(w=>({wch:w}));s['!merges']=[];
-const donos=[null].concat(I.flatMap((p,i)=>p.itens.map(()=>i)));
+const donos=[null].concat(I.flatMap((p,i)=>itensTabela(p).map(()=>i)));
 donos.forEach((d,r)=>{for(let c=0;c<6;c++){const k=XLSX.utils.encode_cell({r,c});s[k]=s[k]||{t:'s',v:''};
 s[k].s={border:{top:borda,bottom:borda,left:borda,right:borda},alignment:{vertical:'center',horizontal:r&&c===3?'left':'center'}};
 if(!r){s[k].s.font={bold:true,color:{rgb:'FFFFFF'}};s[k].s.fill={fgColor:{rgb:'2F5597'}}}
 else{if(d===E.destaque)s[k].s.fill={fgColor:{rgb:'FFF200'}};if(c>3&&s[k].t==='n')s[k].z='"R$" #,##0.00'}}});
-let r=1;for(const p of I){const n=p.itens.length;if(n>1)for(const c of [0,3,4,5])s['!merges'].push({s:{r,c},e:{r:r+n-1,c}});r+=n}
+let r=1;for(const p of I){const n=itensTabela(p).length;if(n>1)for(const c of [0,3,4,5])s['!merges'].push({s:{r,c},e:{r:r+n-1,c}});r+=n}
 const w=XLSX.utils.book_new();XLSX.utils.book_append_sheet(w,s,'Encarte');XLSX.writeFile(w,'encarte-saudavel-'+E.de+'.xlsx')};
 $('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(linhas().map(l=>l.map(v=>typeof v==='number'?String(v).replace('.',','):v??'').join('\t')).join('\n'));$('#cp').textContent='Copiado ✓'}catch(_){$('#cp').textContent='Não foi possível copiar'}};
 $('#sv').onclick=()=>{$('#dados').textContent='const E='+JSON.stringify(E).replace(/</g,'\\u003c');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<!doctype html>'+document.documentElement.outerHTML],{type:'text/html'}));a.download='encarte-saudavel-'+E.de+'.html';a.click()};
@@ -315,10 +315,21 @@ function grupos(){const m=new Map();
 for(const r of comPreco()){const nome=familia(r.desc),k=/ SABORES/.test(nome)?nome:nome+'|'+r.cod;
 if(!m.has(k)){const preco=+r.venda.toFixed(2),club=r.club?+r.club.toFixed(2):null;m.set(k,{desc:nome,preco,club:club!==null&&club<preco?club:null,itens:[]})}
 const p=m.get(k);if(+r.venda.toFixed(2)!==p.preco)p.varios=true;p.itens.push({ean:r.ean,cod:r.cod})}
-// Regra do Cleilson (31/12/2026): o Relatório Completo pega SOMENTE os
-// itens já listados nesta tabela (D), na ordem da tabela, de cima para
-// baixo. Nada de completar sabores pelo catálogo (CAT): era isso que
-// trazia item fora da tabela, inclusive sem estoque em alguma loja.
+// Regra do Cleilson (31/12/2026): Encarte/Arte pronta e Salvar pegam
+// SOMENTE os itens já listados nesta tabela (D), na ordem da tabela.
+// A aba Tabela de dados (e Excel/Copiar dela) expande o SABORES pelo
+// catálogo (CAT): todos da mesma marca, mesma família semelhante e
+// mesma gramatura (familia() inclui a gramatura), em p.sabores.
+// Selecionado primeiro, demais por SKU. Sem marca no relatório
+// antigo, não expande.
+for(const p of m.values()){
+if(!/ SABORES/.test(p.desc))continue;
+const sel=comPreco().find(r=>familia(r.desc)===p.desc);
+if(!sel||!sel.marca)continue;
+const vistos=new Set(p.itens.map(x=>String(x.cod)));
+const extras=(CAT||[]).filter(x=>x.marca===sel.marca&&familia(x.desc)===p.desc&&!vistos.has(String(x.cod)))
+.sort((a,b)=>Number(a.cod)-Number(b.cod)).map(x=>({ean:x.ean,cod:x.cod}));
+if(extras.length)p.sabores=[...p.itens,...extras]}
 return[...m.values()]}
 const escolhidos=()=>grupos().slice(0,Math.max(0,parseInt(g('qtd').value,10)||0));
 function atualizar(){const l=escolhidos(),ant=g('dest').value;
